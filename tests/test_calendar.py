@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from calendar_model import Event
-from extractor import MAX_RESPONSE_BYTES, ModelError, request_model, suggest
+from extractor import MAX_RESPONSE_BYTES, ModelError, request_model, suggest, suggest_screenshot
 from ics import export
 from main import main
 from storage import Calendar
@@ -147,6 +147,30 @@ class CalendarTests(unittest.TestCase):
             with self.assertRaisesRegex(ModelError, "HTTPS"):
                 request_model("虚构通知")
             build.assert_not_called()
+
+    def test_screenshot_transport_validates_type_and_preserves_confirmation(self):
+        source = self.base / "notice.png"
+        settings = {"url": "https://example.invalid/v1/chat/completions", "model": "vision", "key": "test"}
+        with patch("extractor.urllib.request.build_opener") as build:
+            source.write_bytes(b"not an image")
+            with self.assertRaisesRegex(ModelError, "PNG 或 JPEG"):
+                suggest_screenshot(source, **settings)
+            build.assert_not_called()
+
+            source.write_bytes(b"\x89PNG\r\n\x1a\n")
+            opener = build.return_value
+            response = opener.open.return_value.__enter__.return_value
+            response.read.return_value = json.dumps(
+                {"choices": [{"message": {"content": json.dumps(VALID)}}]}
+            ).encode()
+            self.assertEqual(suggest_screenshot(source, **settings), Event.parse(VALID))
+            request = opener.open.call_args.args[0]
+            image = json.loads(request.data)["messages"][1]["content"][1]
+            self.assertEqual(image, {
+                "type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="},
+            })
+            self.assertEqual(request.get_header("Authorization"), "Bearer test")
+            self.assertEqual(Calendar(self.db).list(), [])
 
     def test_ics_export_and_no_overwrite(self):
         event=Event.parse(dict(VALID,title="课"*60+";A"))

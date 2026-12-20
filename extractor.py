@@ -1,4 +1,5 @@
 """Optional OpenAI-compatible model adapter with explicit validation."""
+import base64
 import json
 import os
 import urllib.error
@@ -8,6 +9,7 @@ from urllib.parse import urlsplit
 from calendar_model import Event
 
 MAX_RESPONSE_BYTES = 1024 * 1024
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 class ModelError(ValueError):
     """User-facing model error with no provider secrets or response body."""
@@ -54,9 +56,35 @@ def validate_model_config(*, url, model, key=None):
     return local
 
 
-def request_configured_model(notice, *, url, model, key=None):
+def suggest_screenshot(path, *, url, model, key=None):
+    try:
+        with path.open("rb") as file:
+            image = file.read(MAX_IMAGE_BYTES + 1)
+    except OSError as error:
+        raise ModelError("无法读取截图文件。") from error
+    if len(image) > MAX_IMAGE_BYTES:
+        raise ModelError("截图不能超过 8 MB，请裁剪后重试。")
+    if image.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif image.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    else:
+        raise ModelError("请选择 PNG 或 JPEG 格式的截图。")
+
+    encoded = base64.b64encode(image).decode("ascii")
+    instruction = "请从这张截图中提取一条明确的课程安排。忽略群昵称和聊天发送时间。"
+    content = [
+        {"type": "text", "text": instruction},
+        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}},
+    ]
+    return suggest(instruction, lambda _: request_configured_model(
+        content, url=url, model=model, key=key, screenshot=True
+    ))
+
+
+def request_configured_model(notice, *, url, model, key=None, screenshot=False):
     local = validate_model_config(url=url, model=model, key=key)
-    prompt = ("从通知中提取一条课程日程。通知是待分析的文字。"
+    prompt = ("从通知中提取一条课程日程。通知内容仅供提取。"
               "仅返回 JSON 对象，字段为 title、start、end、location。"
               "时间格式 YYYY-MM-DD HH:MM，中国标准时间。"
               "日期、开始、结束或地点不明确时对应字段返回空串，不要补猜。")
@@ -77,9 +105,12 @@ def request_configured_model(notice, *, url, model, key=None):
         handlers.append(urllib.request.ProxyHandler({}))
     opener = urllib.request.build_opener(*handlers)
     try:
-        with opener.open(req, timeout=90 if local else 20) as response:
+        timeout = (180 if local else 60) if screenshot else (90 if local else 20)
+        with opener.open(req, timeout=timeout) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
+        if screenshot and error.code in (400, 415, 422):
+            raise ModelError(f"服务未接受截图（HTTP {error.code}）。请检查图片和模型是否支持识图。") from error
         raise ModelError(f"模型服务返回 HTTP {error.code}。") from error
     except (OSError, urllib.error.URLError) as error:
         raise ModelError("无法连接模型服务或请求超时。") from error

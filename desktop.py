@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from calendar_model import Event
-from extractor import request_configured_model, suggest, validate_model_config
+from extractor import request_configured_model, suggest, suggest_screenshot, validate_model_config
 from ics import export
 from storage import Calendar
 
@@ -99,8 +99,12 @@ class CalendarWindow:
         self.notice.configure(yscrollcommand=notice_scroll.set)
         notice_scroll.pack(side="right", fill="y")
         self.notice.pack(side="left", fill="both", expand=True)
-        self.extract_button = ttk.Button(notice_panel, text="提取日程", command=self.extract)
-        self.extract_button.pack(anchor="w", pady=(8, 0))
+        notice_actions = ttk.Frame(notice_panel, style="Surface.TFrame")
+        notice_actions.pack(fill="x", pady=(8, 0))
+        self.extract_button = ttk.Button(notice_actions, text="提取文字", command=self.extract)
+        self.extract_button.pack(side="left")
+        self.screenshot_button = ttk.Button(notice_actions, text="选择截图", command=self.extract_screenshot)
+        self.screenshot_button.pack(side="left", padx=8)
         ttk.Separator(editor, orient="vertical").grid(row=0, column=1, sticky="ns")
 
         form = ttk.Frame(editor, style="Surface.TFrame")
@@ -227,18 +231,39 @@ class CalendarWindow:
             self.status.set("请先粘贴课程通知。")
             self.notice.focus_set()
             return
+        complete = self.complete or partial(request_configured_model, **self.model_config)
+        self.start_extraction(suggest, notice, complete)
+
+    def extract_screenshot(self):
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="选择课程群截图",
+            filetypes=[("PNG / JPEG 截图", "*.png *.jpg *.jpeg")],
+        )
+        if not path:
+            return
+        if self.use_cloud and not messagebox.askyesno(
+            "发送截图到云端",
+            "截图会发送给你配置的云端模型服务。是否继续？",
+            parent=self.root,
+        ):
+            return
+        self.start_extraction(partial(suggest_screenshot, **self.model_config), Path(path))
+
+    def start_extraction(self, operation, *args):
         if any(entry.get().strip() for entry in self.fields.values()):
             if not messagebox.askyesno("替换表单", "要用模型结果替换当前表单吗？", parent=self.root):
                 return
         self.set_extracting(True)
-        self.status.set("正在用本机模型提取日程…")
-        complete = self.complete or partial(request_configured_model, **self.model_config)
-        job = self.executor.submit(suggest, notice, complete)
+        self.status.set("正在提取日程，请稍候…")
+        job = self.executor.submit(operation, *args)
         self.root.after(100, self.finish_extraction, job)
 
     def set_extracting(self, active):
         state = "disabled" if active else "!disabled"
-        for control in (self.extract_button, self.save_button, self.clear_button, self.download_button, *self.fields.values()):
+        controls = (self.extract_button, self.screenshot_button, self.save_button,
+                    self.clear_button, self.download_button, *self.fields.values())
+        for control in controls:
             control.state([state])
 
     def finish_extraction(self, job):

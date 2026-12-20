@@ -6,9 +6,9 @@
 
 在项目目录双击 `启动课程日程.cmd`，或运行 `python desktop.py`。需要 Python 3.11 或更新版本及 Tkinter。桌面版和从项目目录运行的命令行版默认共用 `.calendar/events.db`。
 
-直接粘贴课程群通知，点击「从通知提取」。核对或修改课程、时间和地点后，可以点击「下载这条日程」生成单条 .ics，或点击「保存日程」将它加入本机列表。窗口下方可查看已保存的日程，也可导出 `.ics`。启动本机 Ollama 并准备好 `qwen3.5:2b` 后即可提取，无需设置密钥。也可以在表单里直接手动录入。
+可以粘贴课程群通知并点击「提取文字」，也可以点击「选择截图」，选取不超过 8 MB 的 PNG 或 JPEG 图片。截图会直接交给所选模型识别。核对或修改课程、时间和地点后，可以点击「下载这条日程」生成单条 .ics，或点击「保存日程」将它加入本机列表。窗口下方可查看已保存的日程，也可导出 `.ics`。启动本机 Ollama 并准备好 `qwen3.5:2b` 后即可提取，无需设置密钥。也可以在表单里直接手动录入。
 
-点击「模型设置」可以在本机 Ollama 和云端 API 之间切换。云端模式填写完整的 HTTPS Chat Completions 地址、模型名称和 API 密钥。通知会发送给所填服务，设置和密钥仅在本次运行期间保留。重新打开程序时默认选用本机 Ollama。
+点击「模型设置」可以在本机 Ollama 和云端 API 之间切换。云端模式填写完整的 HTTPS Chat Completions 地址、模型名称和 API 密钥。通知会发送给所填服务，云端识图需要该服务和模型支持图片输入。发送截图前，软件会提示确认。设置和密钥仅在本次运行期间保留。重新打开程序时默认选用本机 Ollama。
 
 ### 使用 Windows EXE
 
@@ -56,7 +56,7 @@ python main.py suggest --file docs/examples/complete.txt
 
 - [完整通知](docs/examples/complete.txt)应提取出软件工程补课、2026-12-25 14:00–15:30、教学楼 A101。确认后可用 `python main.py list` 查看。
 - [时间待定通知](docs/examples/pending.txt)可用 `python main.py suggest --file docs/examples/pending.txt` 检查。程序会提示信息不完整，日程不会入库。
-- 两条虚构通知已通过本机 Qwen3.5 2B 实测。自动化测试可用 `python -m unittest discover -s tests -v` 运行，共 15 项。云端接口暂未实测。
+- 两条虚构通知已通过本机 Qwen3.5 2B 实测。自动化测试可用 `python -m unittest discover -s tests -v` 运行，共 16 项。另用两张虚构截图验证了本机识图。完整通知可提取，时间待定时不会生成候选。云端接口暂未实测。
 
 ## 项目材料
 

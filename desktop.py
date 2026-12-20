@@ -66,7 +66,7 @@ class CalendarWindow:
         self.calendar = calendar
         self.complete = complete
         self.model_config = LOCAL_MODEL.copy()
-        self.cloud_config = {"url": "", "model": "", "key": ""}
+        self.cloud_config = {"url": "", "model": ""}
         self.use_cloud = False
         self.executor = ThreadPoolExecutor(max_workers=1)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -193,7 +193,8 @@ class CalendarWindow:
             (("url", "完整 HTTPS 接口地址"), ("model", "模型名称"), ("key", "API 密钥"))
         ):
             ttk.Label(details, text=label, style="Surface.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 12), pady=4)
-            value = tk.StringVar(details, value=self.cloud_config[name])
+            initial = os.environ.get("CALENDAR_API_KEY", "") if name == "key" else self.cloud_config[name]
+            value = tk.StringVar(details, value=initial)
             entry = ttk.Entry(details, textvariable=value, width=42, show="•" if name == "key" else "")
             entry.grid(row=row, column=1, sticky="ew")
             fields[name] = value
@@ -220,6 +221,7 @@ class CalendarWindow:
                 except ValueError as error:
                     messagebox.showerror("请检查模型设置", str(error), parent=self.root)
                     return
+                os.environ["CALENDAR_API_KEY"] = settings.pop("key")
                 self.cloud_config = settings
                 self.model_config = settings
                 self.model_label.set(f"云端 API · {settings['model']}")
@@ -256,13 +258,19 @@ class CalendarWindow:
             entry.delete(0, tk.END)
         self.status.set("可以手动填写一条新日程。")
 
+    def request_settings(self):
+        settings = self.model_config.copy()
+        if self.use_cloud:
+            settings["key"] = os.environ.get("CALENDAR_API_KEY")
+        return settings
+
     def extract(self):
         notice = self.notice.get("1.0", "end-1c")
         if not notice.strip():
             self.status.set("请先粘贴课程通知。")
             self.notice.focus_set()
             return
-        complete = self.complete or partial(request_configured_model, **self.model_config)
+        complete = self.complete or partial(request_configured_model, **self.request_settings())
         self.start_extraction(suggest, notice, complete)
 
     def extract_screenshot(self):
@@ -279,7 +287,7 @@ class CalendarWindow:
             parent=self.root,
         ):
             return
-        self.start_extraction(partial(suggest_screenshot, **self.model_config), Path(path))
+        self.start_extraction(partial(suggest_screenshot, **self.request_settings()), Path(path))
 
     def start_extraction(self, operation, *args):
         if any(entry.get().strip() for entry in self.fields.values()):

@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from calendar_model import Event
 from extractor import request_configured_model, suggest, suggest_screenshot, validate_model_config
 from ics import export
+from schedule_image import render_png
 from storage import Calendar
 
 
@@ -34,6 +35,10 @@ def style_window(root):
     style.configure("TLabel", background="#eef2f5", foreground="#172a3d")
     style.configure("Surface.TLabel", background="#ffffff")
     style.configure("Heading.TLabel", background="#ffffff", font=("Microsoft YaHei UI", 12, "bold"))
+    style.configure("FlowTitle.TLabel", background="#ffffff", foreground="#172a3d",
+                    font=("Microsoft YaHei UI", 20, "bold"))
+    style.configure("FlowMuted.TLabel", background="#ffffff", foreground="#4d6174")
+    style.configure("Surface.TRadiobutton", background="#ffffff", foreground="#172a3d", padding=(0, 4))
     style.configure("Title.TLabel", font=("Microsoft YaHei UI", 19, "bold"))
     style.configure("Muted.TLabel", foreground="#4d6174")
     style.configure("TButton", padding=(12, 7), foreground="#21384a", background="#e4ebf0",
@@ -71,7 +76,8 @@ class CalendarWindow:
         style_window(root)
 
         page = ttk.Frame(root, padding=(24, 20))
-        page.pack(fill="both", expand=True)
+        self.workspace = page
+        self.flow_page = None
         header = ttk.Frame(page)
         header.pack(fill="x", pady=(0, 18))
         ttk.Label(header, text="课程群通知转日程", style="Title.TLabel").grid(row=0, column=0, sticky="w")
@@ -132,13 +138,13 @@ class CalendarWindow:
         self.save_button.pack(side="left")
         self.clear_button = ttk.Button(actions, text="清空表单", command=self.clear)
         self.clear_button.pack(side="left", padx=8)
-        self.download_button = ttk.Button(actions, text="下载这条日程", command=self.download_candidate)
+        self.download_button = ttk.Button(actions, text="导出这条日程", command=self.download_candidate)
         self.download_button.pack(side="left")
 
         list_header = ttk.Frame(page)
         list_header.pack(fill="x", pady=(0, 8))
         ttk.Label(list_header, text="已保存的日程", font=("Microsoft YaHei UI", 12, "bold")).pack(side="left")
-        ttk.Button(list_header, text="导出 .ics", command=self.export).pack(side="right")
+        ttk.Button(list_header, text="导出列表", command=self.export).pack(side="right")
         list_frame = ttk.Frame(page, style="Surface.TFrame")
         list_frame.pack(fill="both", expand=True)
         self.events = ttk.Treeview(list_frame, columns=[name for name, _, _ in FIELDS],
@@ -154,62 +160,87 @@ class CalendarWindow:
         self.status = tk.StringVar()
         ttk.Label(page, textvariable=self.status, style="Muted.TLabel").pack(anchor="w", pady=(10, 0))
         self.refresh()
+        self.configure_model(first_run=True)
+
+    def show_workspace(self):
+        if self.flow_page is not None:
+            self.flow_page.destroy()
+            self.flow_page = None
+        self.workspace.pack(fill="both", expand=True)
         self.notice.focus_set()
 
-    def configure_model(self):
-        dialog = tk.Toplevel(self.root)
-        dialog.title("模型设置")
-        dialog.transient(self.root)
-        frame = ttk.Frame(dialog, padding=16)
-        frame.pack(fill="both", expand=True)
-        mode = tk.BooleanVar(dialog, value=self.use_cloud)
+    def open_flow_page(self, title, description):
+        if self.flow_page is not None:
+            self.flow_page.destroy()
+        self.workspace.pack_forget()
+        self.flow_page = ttk.Frame(self.root, padding=24)
+        self.flow_page.pack(fill="both", expand=True)
+        frame = ttk.Frame(self.flow_page, padding=(28, 24), style="Surface.TFrame")
+        frame.pack(expand=True)
+        ttk.Label(frame, text=title, style="FlowTitle.TLabel").pack(anchor="w")
+        ttk.Label(frame, text=description, style="FlowMuted.TLabel").pack(anchor="w", pady=(4, 18))
+        return frame
+
+    def configure_model(self, first_run=False):
+        frame = self.open_flow_page("选择模型", "设置提取文字和截图时使用的模型。")
+        mode = tk.BooleanVar(frame, value=self.use_cloud)
+        choices = ttk.Frame(frame, style="Surface.TFrame")
+        choices.pack(fill="x")
+
+        details = ttk.Frame(frame, style="Surface.TFrame", padding=(0, 8, 0, 0))
         fields = {}
-        for index, (name, label) in enumerate(
-            (("url", "完整 HTTPS 接口地址"), ("model", "模型名称"), ("key", "API 密钥")), 2
+        for row, (name, label) in enumerate(
+            (("url", "完整 HTTPS 接口地址"), ("model", "模型名称"), ("key", "API 密钥"))
         ):
-            ttk.Label(frame, text=label).grid(row=index, column=0, sticky="w", padx=(0, 10), pady=4)
-            value = tk.StringVar(dialog, value=self.cloud_config[name])
-            entry = ttk.Entry(frame, textvariable=value, width=48, show="•" if name == "key" else "")
-            entry.grid(row=index, column=1, sticky="ew")
-            fields[name] = (value, entry)
+            ttk.Label(details, text=label, style="Surface.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 12), pady=4)
+            value = tk.StringVar(details, value=self.cloud_config[name])
+            entry = ttk.Entry(details, textvariable=value, width=42, show="•" if name == "key" else "")
+            entry.grid(row=row, column=1, sticky="ew")
+            fields[name] = value
+        details.columnconfigure(1, weight=1)
+
+        note = tk.StringVar(frame)
+        help_row = ttk.Label(frame, textvariable=note, style="FlowMuted.TLabel", wraplength=470)
+        help_row.pack(fill="x", pady=(4, 14))
 
         def update_fields():
-            for _, entry in fields.values():
-                entry.state(["!disabled" if mode.get() else "disabled"])
+            if mode.get():
+                details.pack(fill="x", before=help_row)
+                note.set("通知会发送到你设置的服务。密钥仅在本次运行期间保留。")
+            else:
+                details.pack_forget()
+                note.set("使用这台电脑上的 Qwen3.5 2B，无需密钥。未启动 Ollama 时仍可手动添加日程。")
 
         def apply():
-            cloud = mode.get()
-            if cloud:
-                settings = {name: value.get().strip() for name, (value, _) in fields.items()}
+            if mode.get():
+                settings = {name: value.get().strip() for name, value in fields.items()}
                 try:
                     if validate_model_config(**settings):
                         raise ValueError("云端接口须使用 HTTPS。")
                 except ValueError as error:
-                    messagebox.showerror("请检查模型设置", str(error), parent=dialog)
+                    messagebox.showerror("请检查模型设置", str(error), parent=self.root)
                     return
                 self.cloud_config = settings
                 self.model_config = settings
-                self.model_label.set(f"模型：云端 API · {settings['model']}")
+                self.model_label.set(f"云端 API · {settings['model']}")
             else:
                 self.model_config = LOCAL_MODEL.copy()
-                self.model_label.set("模型：本机 Ollama · qwen3.5:2b")
-            self.use_cloud = cloud
-            dialog.destroy()
+                self.model_label.set("本机 Ollama · qwen3.5:2b")
+            self.use_cloud = mode.get()
+            self.show_workspace()
 
-        ttk.Radiobutton(frame, text="本机 Ollama（Qwen3.5 2B）", variable=mode,
-                        value=False, command=update_fields).grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Radiobutton(frame, text="云端 API（兼容 Chat Completions）", variable=mode,
-                        value=True, command=update_fields).grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 8))
-        ttk.Label(frame, text="云端模式会把通知发给所填服务。设置仅本次运行有效。").grid(
-            row=5, column=0, columnspan=2, sticky="w", pady=(8, 4)
-        )
-        buttons = ttk.Frame(frame)
-        buttons.grid(row=6, column=0, columnspan=2, sticky="e")
-        ttk.Button(buttons, text="取消", command=dialog.destroy).pack(side="right")
-        ttk.Button(buttons, text="应用", command=apply).pack(side="right", padx=6)
+        local = ttk.Radiobutton(choices, text="本机 Ollama", variable=mode,
+                                value=False, command=update_fields, style="Surface.TRadiobutton")
+        local.pack(anchor="w", pady=3)
+        ttk.Radiobutton(choices, text="云端 API", variable=mode, value=True,
+                        command=update_fields, style="Surface.TRadiobutton").pack(anchor="w", pady=3)
+        actions = ttk.Frame(frame, style="Surface.TFrame")
+        actions.pack(fill="x")
+        if not first_run:
+            ttk.Button(actions, text="返回日程", command=self.show_workspace).pack(side="left")
+        ttk.Button(actions, text="进入日程", style="Primary.TButton", command=apply).pack(side="right")
         update_fields()
-        dialog.grab_set()
-        dialog.focus_set()
+        local.focus_set()
 
     def refresh(self):
         events = self.calendar.list()
@@ -279,7 +310,7 @@ class CalendarWindow:
         for name, entry in self.fields.items():
             entry.delete(0, tk.END)
             entry.insert(0, getattr(candidate, name))
-        self.status.set("请核对候选日程，可下载这条日程或保存到列表。")
+        self.status.set("请核对候选日程，然后保存或导出。")
 
     def save(self):
         try:
@@ -302,7 +333,7 @@ class CalendarWindow:
         except ValueError:
             self.status.set("请先提取或填写完整日程，并检查日期和时间。")
             return
-        self.write_calendar([event], "course.ics")
+        self.choose_export([event], "course")
 
     def export(self):
         try:
@@ -310,25 +341,61 @@ class CalendarWindow:
         except sqlite3.Error as error:
             messagebox.showerror("读取日程失败", str(error), parent=self.root)
             return
-        self.write_calendar(events, "courses.ics")
+        if not events:
+            self.status.set("暂无可导出的日程。")
+            return
+        self.choose_export(events, "courses")
 
-    def write_calendar(self, events, filename):
+    def choose_export(self, events, filename):
+        frame = self.open_flow_page("导出日程", f"将导出 {len(events)} 条日程。请选择文件格式。")
+        selected = tk.StringVar(frame, value="png")
+        for value, label, detail in (
+            ("png", "PNG 表格图片", "适合直接查看、发送给同学或放进报告。"),
+            ("ics", "ICS 日历文件", "适合导入 Outlook、苹果日历或 Google 日历。"),
+        ):
+            ttk.Radiobutton(frame, text=label, value=value, variable=selected,
+                            style="Surface.TRadiobutton").pack(anchor="w", pady=(4, 0))
+            ttk.Label(frame, text=detail, style="FlowMuted.TLabel").pack(anchor="w", padx=22, pady=(2, 8))
+
+        preview = ttk.Treeview(frame, columns=[key for key, _, _ in FIELDS],
+                               show="headings", height=min(3, len(events)), takefocus=False)
+        for key, label, width in FIELDS:
+            preview.heading(key, text=label, anchor="w")
+            preview.column(key, width=min(width, 165), minwidth=90)
+        for event in events[:3]:
+            preview.insert("", "end", values=tuple(getattr(event, key) for key, _, _ in FIELDS))
+        preview.pack(fill="x", pady=12)
+        actions = ttk.Frame(frame, style="Surface.TFrame")
+        actions.pack(fill="x")
+        ttk.Button(actions, text="返回日程", command=self.show_workspace).pack(side="left")
+        save = ttk.Button(actions, text="选择保存位置", style="Primary.TButton",
+                          command=lambda: self.write_export(events, filename, selected.get()))
+        save.pack(side="right")
+        save.focus_set()
+
+    def write_export(self, events, filename, extension):
+        label = "PNG 表格图片" if extension == "png" else "ICS 日历文件"
         target = filedialog.asksaveasfilename(
-            parent=self.root, title="保存日历文件", defaultextension=".ics",
-            initialfile=filename, filetypes=[("iCalendar", "*.ics")], confirmoverwrite=False,
+            parent=self.root, title="选择保存位置", defaultextension=f".{extension}",
+            initialfile=f"{filename}.{extension}", filetypes=[(label, f"*.{extension}")],
+            confirmoverwrite=False,
         )
         if not target:
             return
+        path = Path(target)
         try:
-            content = export(events).encode("utf-8")
-            with Path(target).open("xb") as file:
+            if path.suffix.lower() != f".{extension}":
+                raise ValueError(f"文件名请使用 .{extension} 后缀。")
+            content = render_png(events) if extension == "png" else export(events).encode("utf-8")
+            with path.open("xb") as file:
                 file.write(content)
         except FileExistsError:
-            self.status.set("文件已存在，请选择一个新文件名。")
-        except (OSError, sqlite3.Error) as error:
+            messagebox.showerror("文件已存在", "请选择一个新文件名。", parent=self.root)
+        except (ValueError, OSError) as error:
             messagebox.showerror("导出失败", str(error), parent=self.root)
         else:
-            self.status.set(f"已导出 {Path(target).name}")
+            self.show_workspace()
+            self.status.set(f"已导出 {path.name}")
 
     def close(self):
         self.executor.shutdown(wait=False, cancel_futures=True)

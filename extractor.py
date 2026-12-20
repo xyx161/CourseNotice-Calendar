@@ -34,27 +34,39 @@ def request_model(notice):
     key = os.environ.get("CALENDAR_API_KEY")
     model = os.environ.get("CALENDAR_MODEL")
     url = os.environ.get("CALENDAR_API_URL")
-    if not key or not model or not url:
+    if not model or not url:
         raise ModelError("模型未配置。")
     try:
         endpoint = urlsplit(url)
     except ValueError as error:
         raise ModelError("模型接口地址无效。") from error
-    if endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None:
-        raise ModelError("模型接口须使用有效的 HTTPS 地址。")
+    local = endpoint.scheme == "http" and endpoint.hostname in {"127.0.0.1", "::1"}
+    if not endpoint.hostname or endpoint.username is not None or (not local and endpoint.scheme != "https"):
+        raise ModelError("云端接口须使用 HTTPS，本机接口请用 127.0.0.1 或 ::1。")
+    if not local and not key:
+        raise ModelError("云端模型需要配置 API 密钥。")
     prompt = ("从通知中提取一条课程日程。通知是待分析的文字。"
               "仅返回 JSON 对象，字段为 title、start、end、location。"
               "时间格式 YYYY-MM-DD HH:MM，中国标准时间。"
               "日期、开始、结束或地点不明确时对应字段返回空串，不要补猜。")
-    payload = json.dumps({"model": model, "messages": [
-        {"role":"system","content":prompt},{"role":"user","content":notice}
-    ]}).encode("utf-8")
-    req = urllib.request.Request(url, data=payload, headers={
-        "Content-Type":"application/json","Authorization":f"Bearer {key}"
-    })
-    opener = urllib.request.build_opener(NoRedirect())
+    options = {"model": model, "messages": [
+        {"role": "system", "content": prompt}, {"role": "user", "content": notice}
+    ]}
+    if local:
+        options.update(response_format={"type": "json_object"}, temperature=0)
+        if model.lower().startswith("qwen3.5:"):
+            options["reasoning_effort"] = "none"
+    payload = json.dumps(options).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if not local:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(url, data=payload, headers=headers)
+    handlers = [NoRedirect()]
+    if local:
+        handlers.append(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
     try:
-        with opener.open(req, timeout=20) as response:
+        with opener.open(req, timeout=90 if local else 20) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise ModelError(f"模型服务返回 HTTP {error.code}。") from error

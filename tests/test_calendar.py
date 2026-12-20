@@ -123,6 +123,31 @@ class CalendarTests(unittest.TestCase):
                 with self.assertRaises(ModelError):
                     request_model("虚构通知")
 
+    def test_loopback_model_needs_no_key_and_sends_no_authorization(self):
+        settings = {"CALENDAR_API_URL": "http://127.0.0.1:11434/v1/chat/completions",
+                    "CALENDAR_MODEL": "qwen2.5:1.5b", "CALENDAR_API_KEY": "existing-cloud-key"}
+        payload = {"choices": [{"message": {"content": json.dumps(VALID)}}]}
+        with patch.dict(os.environ, settings), patch("extractor.urllib.request.build_opener") as build:
+            opener = build.return_value
+            opener.open.return_value.__enter__.return_value.read.return_value = json.dumps(payload).encode()
+            self.assertEqual(suggest("虚构通知", request_model), Event.parse(VALID))
+            request = opener.open.call_args.args[0]
+            self.assertIsNone(request.get_header("Authorization"))
+            self.assertEqual(build.call_args.args[1].proxies, {})
+            os.environ["CALENDAR_API_KEY"] = ""
+            self.assertEqual(suggest("虚构通知", request_model), Event.parse(VALID))
+
+    def test_cloud_requires_key_and_disallows_plain_http(self):
+        settings = {"CALENDAR_API_URL": "https://example.invalid/chat",
+                    "CALENDAR_MODEL": "test", "CALENDAR_API_KEY": ""}
+        with patch.dict(os.environ, settings), patch("extractor.urllib.request.build_opener") as build:
+            with self.assertRaisesRegex(ModelError, "密钥"):
+                request_model("虚构通知")
+            os.environ["CALENDAR_API_URL"] = "http://example.invalid/chat"
+            with self.assertRaisesRegex(ModelError, "HTTPS"):
+                request_model("虚构通知")
+            build.assert_not_called()
+
     def test_ics_export_and_no_overwrite(self):
         event=Event.parse(dict(VALID,title="课"*60+";A"))
         Calendar(self.db).add(event)

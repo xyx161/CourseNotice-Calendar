@@ -23,7 +23,19 @@ $env:CALENDAR_MODEL = "你的模型名"
 python main.py suggest --file notice.txt
 ```
 
-执行 `suggest` 时，程序会把通知正文发给你配置的模型服务。拿到结果后，先看看课程名、时间和地点是否正确。需要改就输入 `e`，某一项直接回车会保留原值。核对完输入 `y` 保存，或者输入 `n` 取消。试用时可以用下面的虚构通知。接口没配好、请求失败或返回的日程不完整时，仍然可以用 `add` 手动录入。自动化测试用模拟响应检查了确认和失败流程，真实接口还没有试跑。
+执行 `suggest` 时，程序会把通知正文发给你配置的模型服务。拿到结果后，先看看课程名、时间和地点是否正确。需要改就输入 `e`，某一项直接回车会保留原值。核对完输入 `y` 保存，或者输入 `n` 取消。试用时可以用下面的虚构通知。接口没配好、请求失败或返回的日程不完整时，仍然可以用 `add` 手动录入。自动化测试用模拟响应检查了确认和失败流程，本机 Qwen3.5 2B 已用两条虚构通知试跑，云接口尚未试跑。
+
+### 使用本机 Ollama
+
+启动 Ollama 并准备好 `qwen3.5:2b` 后，在运行项目的 PowerShell 窗口执行：
+
+```powershell
+$env:CALENDAR_API_URL = "http://127.0.0.1:11434/v1/chat/completions"
+$env:CALENDAR_MODEL = "qwen3.5:2b"
+python main.py suggest --file docs/examples/complete.txt
+```
+
+本机模式会将通知直接发给这台电脑上的 Ollama，无需 API 密钥。
 
 ## 项目材料
 

@@ -8,41 +8,46 @@
 python main.py add --title "软件工程补课" --start "2026-12-25 14:00" --end "2026-12-25 15:30" --location "教学楼 A101"
 python main.py list
 python main.py export example.ics
-python -m unittest discover -s tests -v
 ```
 
 输入时请用北京时间。日程默认保存在 `.calendar/events.db`。通过 `python main.py --db 其他路径 ...` 可使用另一份数据库。重复录入同一条日程只会保存一次。导出时请选一个尚未使用的文件名。
 
-## 可选模型功能
-
-要试用 AI 提取，需要先在运行项目的 PowerShell 窗口设置三个环境变量 `CALENDAR_API_URL`（完整 HTTPS Chat Completions 地址）、`CALENDAR_MODEL` 和 `CALENDAR_API_KEY`。`.env.example` 是字段清单。请在本机设置密钥，避免提交到仓库。
-
-```powershell
-$env:CALENDAR_API_URL = "https://你的服务地址/v1/chat/completions"
-$env:CALENDAR_MODEL = "你的模型名"
-python main.py suggest --file notice.txt
-```
-
-执行 `suggest` 时，程序会把通知正文发给你配置的模型服务。拿到结果后，先看看课程名、时间和地点是否正确。需要改就输入 `e`，某一项直接回车会保留原值。核对完输入 `y` 保存，或者输入 `n` 取消。试用时可以用下面的虚构通知。接口没配好、请求失败或返回的日程不完整时，仍然可以用 `add` 手动录入。自动化测试用模拟响应检查了确认和失败流程，本机 Qwen3.5 2B 已用两条虚构通知试跑，云接口尚未试跑。
+## 从通知提取日程
 
 ### 使用本机 Ollama
 
-启动 Ollama 并准备好 `qwen3.5:2b` 后，在运行项目的 PowerShell 窗口执行：
+安装并启动 [Ollama](https://ollama.com/download)，首次使用时下载约 2.7 GB 的 Qwen3.5 2B。然后在项目目录打开 PowerShell，运行以下命令。模型在本机运行，无需 API 密钥。
 
 ```powershell
+ollama pull qwen3.5:2b
 $env:CALENDAR_API_URL = "http://127.0.0.1:11434/v1/chat/completions"
 $env:CALENDAR_MODEL = "qwen3.5:2b"
 python main.py suggest --file docs/examples/complete.txt
 ```
 
-本机模式会将通知直接发给这台电脑上的 Ollama，无需 API 密钥。
+核对课程、时间和地点后，输入 `y` 保存、`n` 取消，或输入 `e` 逐项修改。修改时直接回车会保留原值。模型服务不可用时，可以继续使用 `add` 手动录入。
+
+### 使用云端模型
+
+如果使用兼容 Chat Completions 的云端服务，在运行项目的 PowerShell 窗口配置以下变量。通知正文会发送给所配置的服务。密钥只在本机设置，避免提交到 Git。
+
+```powershell
+$env:CALENDAR_API_URL = "https://你的服务地址/v1/chat/completions"
+$env:CALENDAR_MODEL = "你的模型名"
+$env:CALENDAR_API_KEY = "你的 API 密钥"
+python main.py suggest --file docs/examples/complete.txt
+```
+
+[`.env.example`](.env.example) 列出了可用配置项。以上 PowerShell 命令仅设置当前窗口的环境变量。
+
+## 验证
+
+- [完整通知](docs/examples/complete.txt)应提取出软件工程补课、2026-12-25 14:00–15:30、教学楼 A101。确认后可用 `python main.py list` 查看。
+- [时间待定通知](docs/examples/pending.txt)可用 `python main.py suggest --file docs/examples/pending.txt` 检查。程序会提示信息不完整，日程不会入库。
+- 两条虚构通知已通过本机 Qwen3.5 2B 实测。自动化测试可用 `python -m unittest discover -s tests -v` 运行，共 15 项。云端接口暂未实测。
 
 ## 项目材料
 
 - [需求与验收标准](docs/spec.md)
 - [AI 协作日志](docs/ai-log.md)
 - [开发进度](docs/progress.md)
-
-## 验证模型
-
-仓库提供两条[虚构通知](docs/examples/)供本地验证。配置好接口后，可执行 `python main.py suggest --file docs/examples/complete.txt` 检查编辑、确认和入库，再换成 `pending.txt` 检查时间待定时的拒绝流程。两条通知均不含个人或真实群聊信息。

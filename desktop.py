@@ -25,6 +25,36 @@ FIELDS = (
 LOCAL_MODEL = {"url": "http://127.0.0.1:11434/v1/chat/completions", "model": "qwen3.5:2b"}
 
 
+def style_window(root):
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".", font=("Microsoft YaHei UI", 10))
+    style.configure("TFrame", background="#eef2f5")
+    style.configure("Surface.TFrame", background="#ffffff")
+    style.configure("TLabel", background="#eef2f5", foreground="#172a3d")
+    style.configure("Surface.TLabel", background="#ffffff")
+    style.configure("Heading.TLabel", background="#ffffff", font=("Microsoft YaHei UI", 12, "bold"))
+    style.configure("Title.TLabel", font=("Microsoft YaHei UI", 19, "bold"))
+    style.configure("Muted.TLabel", foreground="#4d6174")
+    style.configure("TButton", padding=(12, 7), foreground="#21384a", background="#e4ebf0",
+                    bordercolor="#bdcbd5", focuscolor="#14756a")
+    style.map("TButton", background=[("active", "#d2e0e9")])
+    style.configure("Primary.TButton", foreground="#ffffff", background="#11675d", bordercolor="#11675d")
+    style.map("Primary.TButton",
+              background=[("disabled", "#dce5e6"), ("active", "#0b5048")],
+              foreground=[("disabled", "#536970")])
+    style.configure("TEntry", padding=(7, 6), fieldbackground="#ffffff", bordercolor="#b8cad5")
+    style.map("TEntry", bordercolor=[("focus", "#14756a")])
+    style.configure("Treeview", rowheight=34, background="#ffffff", fieldbackground="#ffffff",
+                    foreground="#172a3d", borderwidth=0)
+    style.configure("Treeview.Heading", padding=(9, 8), background="#e4ebf0",
+                    foreground="#233a4d", font=("Microsoft YaHei UI", 10, "bold"))
+    style.map("Treeview", background=[("selected", "#d4ece8")],
+              foreground=[("selected", "#153c36")])
+    style.configure("TRadiobutton", background="#eef2f5", foreground="#172a3d")
+    root.configure(background="#eef2f5")
+
+
 class CalendarWindow:
     def __init__(self, root, calendar, complete=None):
         self.root = root
@@ -36,60 +66,87 @@ class CalendarWindow:
         self.executor = ThreadPoolExecutor(max_workers=1)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.title("课程群通知转日程")
-        root.geometry("880x710")
-        root.minsize(690, 610)
-        root.option_add("*Font", ("Microsoft YaHei UI", 10))
+        root.geometry("1040x700")
+        root.minsize(820, 650)
+        style_window(root)
 
-        page = ttk.Frame(root, padding=20)
+        page = ttk.Frame(root, padding=(24, 20))
         page.pack(fill="both", expand=True)
-        ttk.Label(page, text="课程群通知转日程", font=("Microsoft YaHei UI", 19, "bold")).pack(anchor="w")
-        model_row = ttk.Frame(page)
-        model_row.pack(fill="x", pady=(8, 2))
+        header = ttk.Frame(page)
+        header.pack(fill="x", pady=(0, 18))
+        ttk.Label(header, text="课程群通知转日程", style="Title.TLabel").grid(row=0, column=0, sticky="w")
         self.model_label = tk.StringVar(value="模型：本机 Ollama · qwen3.5:2b")
-        ttk.Label(model_row, textvariable=self.model_label).pack(side="left")
-        ttk.Button(model_row, text="模型设置", command=self.configure_model).pack(side="right")
-        ttk.Label(page, text="粘贴通知后提取，或在下面手动填写。").pack(anchor="w", pady=(6, 4))
-        self.notice = tk.Text(page, height=5, wrap="word", undo=True, padx=8, pady=6)
-        self.notice.pack(fill="x")
-        self.extract_button = ttk.Button(page, text="从通知提取", command=self.extract)
-        self.extract_button.pack(anchor="w", pady=(7, 10))
+        ttk.Label(header, textvariable=self.model_label, style="Muted.TLabel",
+                  width=35, anchor="e").grid(row=0, column=1, padx=(10, 12), sticky="e")
+        ttk.Button(header, text="模型设置", command=self.configure_model).grid(row=0, column=2)
+        header.columnconfigure(0, weight=1)
 
-        form = ttk.LabelFrame(page, text="核对日程", padding=10)
-        form.pack(fill="x")
+        editor = ttk.Frame(page, style="Surface.TFrame", padding=16)
+        editor.pack(fill="x", pady=(0, 20))
+        editor.columnconfigure(0, weight=5, uniform="editor")
+        editor.columnconfigure(2, weight=6, uniform="editor")
+
+        notice_panel = ttk.Frame(editor, style="Surface.TFrame")
+        notice_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
+        ttk.Label(notice_panel, text="课程通知", style="Heading.TLabel").pack(anchor="w", pady=(0, 8))
+        notice_box = ttk.Frame(notice_panel, style="Surface.TFrame")
+        notice_box.pack(fill="both", expand=True)
+        self.notice = tk.Text(notice_box, height=6, width=24, wrap="word", undo=True, padx=10, pady=8,
+                              font=("Microsoft YaHei UI", 10), foreground="#172a3d", background="#f7f9fb",
+                              insertbackground="#172a3d", highlightthickness=1, highlightcolor="#14756a",
+                              highlightbackground="#b8cad5", relief="flat")
+        notice_scroll = ttk.Scrollbar(notice_box, orient="vertical", command=self.notice.yview)
+        self.notice.configure(yscrollcommand=notice_scroll.set)
+        notice_scroll.pack(side="right", fill="y")
+        self.notice.pack(side="left", fill="both", expand=True)
+        self.extract_button = ttk.Button(notice_panel, text="提取日程", command=self.extract)
+        self.extract_button.pack(anchor="w", pady=(8, 0))
+        ttk.Separator(editor, orient="vertical").grid(row=0, column=1, sticky="ns")
+
+        form = ttk.Frame(editor, style="Surface.TFrame")
+        form.grid(row=0, column=2, sticky="nsew", padx=(16, 0))
+        ttk.Label(form, text="核对日程", style="Heading.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 4))
         self.fields = {}
-        for index, (name, label, _) in enumerate(FIELDS):
+        for index, (name, label, _) in enumerate((FIELDS[0], FIELDS[3], FIELDS[1], FIELDS[2])):
             row, col = divmod(index, 2)
-            col *= 2
-            ttk.Label(form, text=label).grid(row=row, column=col, padx=(0, 8), pady=4, sticky="w")
-            entry = ttk.Entry(form)
-            entry.grid(row=row, column=col + 1, padx=(0, 10), pady=4, sticky="ew")
-            form.columnconfigure(col + 1, weight=1)
+            row = 1 + row * 2
+            padding = (0, 10) if col == 0 else 0
+            ttk.Label(form, text=label, style="Surface.TLabel").grid(
+                row=row, column=col, padx=padding, pady=(4, 3), sticky="w"
+            )
+            entry = ttk.Entry(form, width=13)
+            entry.grid(row=row + 1, column=col, padx=padding, sticky="ew")
+            form.columnconfigure(col, weight=1, uniform="fields")
             self.fields[name] = entry
 
-        actions = ttk.Frame(form)
-        actions.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(8, 0))
-        self.save_button = ttk.Button(actions, text="保存日程", command=self.save)
+        ttk.Label(form, text="北京时间 · YYYY-MM-DD HH:MM", style="Surface.TLabel").grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=(6, 0)
+        )
+        actions = ttk.Frame(form, style="Surface.TFrame")
+        actions.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.save_button = ttk.Button(actions, text="保存日程", style="Primary.TButton", command=self.save)
         self.save_button.pack(side="left")
         self.clear_button = ttk.Button(actions, text="清空表单", command=self.clear)
-        self.clear_button.pack(side="left", padx=6)
-        ttk.Label(actions, text="北京时间，格式 YYYY-MM-DD HH:MM").pack(side="right")
+        self.clear_button.pack(side="left", padx=8)
 
         list_header = ttk.Frame(page)
-        list_header.pack(fill="x", pady=(12, 5))
-        ttk.Label(list_header, text="已保存的日程").pack(side="left")
+        list_header.pack(fill="x", pady=(0, 8))
+        ttk.Label(list_header, text="已保存的日程", font=("Microsoft YaHei UI", 12, "bold")).pack(side="left")
         ttk.Button(list_header, text="导出 .ics", command=self.export).pack(side="right")
-        list_frame = ttk.Frame(page)
+        list_frame = ttk.Frame(page, style="Surface.TFrame")
         list_frame.pack(fill="both", expand=True)
-        self.events = ttk.Treeview(list_frame, columns=list(self.fields), show="headings", height=5)
+        self.events = ttk.Treeview(list_frame, columns=[name for name, _, _ in FIELDS],
+                                   show="headings", height=5)
         for name, label, width in FIELDS:
-            self.events.heading(name, text=label)
+            self.events.heading(name, text=label, anchor="w")
             self.events.column(name, width=width, minwidth=90)
+        self.events.tag_configure("alternate", background="#f3f7fa")
         scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.events.yview)
         self.events.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.events.pack(side="left", fill="both", expand=True)
         self.status = tk.StringVar()
-        ttk.Label(page, textvariable=self.status).pack(anchor="w", pady=(8, 0))
+        ttk.Label(page, textvariable=self.status, style="Muted.TLabel").pack(anchor="w", pady=(10, 0))
         self.refresh()
         self.notice.focus_set()
 
@@ -152,9 +209,10 @@ class CalendarWindow:
         events = self.calendar.list()
         for item in self.events.get_children():
             self.events.delete(item)
-        for event in events:
-            self.events.insert("", "end", values=(event.title, event.start, event.end, event.location))
-        self.status.set(f"已保存 {len(events)} 条日程")
+        for index, event in enumerate(events):
+            self.events.insert("", "end", values=(event.title, event.start, event.end, event.location),
+                               tags=("alternate",) if index % 2 else ())
+        self.status.set(f"已保存 {len(events)} 条日程" if events else "暂无日程。粘贴通知提取，或直接填写并保存。")
 
     def clear(self):
         for entry in self.fields.values():

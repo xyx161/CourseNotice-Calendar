@@ -1,17 +1,41 @@
 """Command line interface for the course notice calendar."""
 import argparse
-import json
 import os
+import sqlite3
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from calendar_model import Event
-from extractor import request_model, suggest
+from extractor import ModelError, request_model, suggest
 from ics import export
 from storage import Calendar
 
 def format_event(e):
     return f"{e.start} – {e.end} | {e.title} | {e.location}"
+
+def review_candidate(event, prompt):
+    labels = {"title": "课程名", "start": "开始时间", "end": "结束时间", "location": "地点"}
+    while True:
+        print(format_event(event))
+        choice = prompt("y 保存，e 修改，n 取消：").strip().lower()
+        if choice == "y":
+            return event
+        if choice in ("n", ""):
+            return None
+        if choice != "e":
+            print("请输入 y、e 或 n。")
+            continue
+        values = asdict(event)
+        for field, label in labels.items():
+            value = prompt(f"{label} [{values[field]}]（回车保留）：").strip()
+            if value:
+                values[field] = value
+        try:
+            event = Event.parse(values)
+        except ValueError as error:
+            print(f"修改未应用：{error}")
+
 
 def main(argv=None, complete=request_model, confirm=input):
     parser = argparse.ArgumentParser(description="课程群通知转日程")
@@ -32,7 +56,10 @@ def main(argv=None, complete=request_model, confirm=input):
             event = Event.parse({k:getattr(args,k) for k in ("title","start","end","location")})
             print("已保存" if cal.add(event) else "日程已存在")
         elif args.command == "list":
-            for event in cal.list():
+            events = cal.list()
+            if not events:
+                print("暂无日程")
+            for event in events:
                 print(format_event(event))
         elif args.command == "export":
             with args.output.open("xb") as file:
@@ -41,16 +68,19 @@ def main(argv=None, complete=request_model, confirm=input):
         else:
             with args.file.open(encoding="utf-8-sig") as file:
                 event = suggest(file.read(4001), complete)
-            print(format_event(event))
-            if confirm("确认保存？输入 y：").strip().lower() == "y":
-                print("已保存" if cal.add(event) else "日程已存在")
-            else:
+            accepted = review_candidate(event, confirm)
+            if accepted is None:
                 print("已取消")
-    except (ValueError, OSError, EOFError, KeyError, IndexError, TypeError) as error:
-        if args.command == "suggest":
-            print("提取失败或字段不完整，可用 add 手动新增。", file=sys.stderr)
-        else:
-            print(str(error), file=sys.stderr)
+            else:
+                print("已保存" if cal.add(accepted) else "日程已存在")
+    except EOFError:
+        print("输入已结束，未保存候选日程。", file=sys.stderr)
+        return 1
+    except ModelError as error:
+        print(f"{error}可用 add 手动新增。", file=sys.stderr)
+        return 1
+    except (ValueError, OSError, sqlite3.Error) as error:
+        print(str(error), file=sys.stderr)
         return 1
     return 0
 

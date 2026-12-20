@@ -1,12 +1,14 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from calendar_model import Event
-from extractor import suggest
+from extractor import MAX_RESPONSE_BYTES, ModelError, request_model, suggest
 from ics import export
 from main import main
 from storage import Calendar
@@ -76,6 +78,50 @@ class CalendarTests(unittest.TestCase):
         notice.write_text("地点还未确定",encoding="utf-8")
         self.assertEqual(self.cli("suggest","--file",str(notice),complete=lambda _:"{}")[0],1)
         self.assertEqual(Calendar(self.db).list(),[])
+
+    def test_edit_requires_confirmation_and_keeps_blank_fields(self):
+        notice = self.base / "notice.txt"
+        notice.write_text("虚构补课通知", encoding="utf-8")
+        reply = iter(("e", "", "", "", "教学楼 B202", "y"))
+        status, _ = self.cli("suggest", "--file", str(notice),
+                             complete=lambda _:json.dumps(VALID), confirm=lambda _:next(reply))
+        self.assertEqual(status, 0)
+        self.assertEqual(Calendar(self.db).list(), [Event.parse(dict(VALID,location="教学楼 B202"))])
+
+    def test_invalid_edit_then_cancel_never_saves(self):
+        notice = self.base / "notice.txt"
+        notice.write_text("虚构补课通知", encoding="utf-8")
+        reply = iter(("e", "", "2026-02-30 13:00", "", "", "n"))
+        status, output = self.cli("suggest", "--file", str(notice),
+                                  complete=lambda _:json.dumps(VALID), confirm=lambda _:next(reply))
+        self.assertEqual(status, 0)
+        self.assertIn("修改未应用", output)
+        self.assertEqual(Calendar(self.db).list(), [])
+
+    def test_missing_time_is_rejected_without_confirmation(self):
+        notice = self.base / "notice.txt"
+        notice.write_text("虚构补课通知，时间待定", encoding="utf-8")
+        def no_confirm(_):
+            self.fail("不完整的候选不应进入确认")
+        status, _ = self.cli("suggest", "--file", str(notice),
+                             complete=lambda _:json.dumps(dict(VALID,start="",end="")), confirm=no_confirm)
+        self.assertEqual(status, 1)
+        self.assertEqual(Calendar(self.db).list(), [])
+
+    def test_model_transport_response_and_limit(self):
+        payload = lambda content: json.dumps({"choices":[{"message":{"content":content}}]}).encode()
+        with patch.dict(os.environ, {"CALENDAR_API_URL":"https://example.invalid/chat",
+                                    "CALENDAR_MODEL":"test","CALENDAR_API_KEY":"test"}):
+            with patch("extractor.urllib.request.build_opener") as build:
+                response = build.return_value.open.return_value.__enter__.return_value
+                response.read.return_value = payload(json.dumps(VALID))
+                self.assertEqual(suggest("虚构通知",request_model), Event.parse(VALID))
+                response.read.return_value = payload(None)
+                with self.assertRaises(ModelError):
+                    request_model("虚构通知")
+                response.read.return_value = b"x" * (MAX_RESPONSE_BYTES + 1)
+                with self.assertRaises(ModelError):
+                    request_model("虚构通知")
 
     def test_ics_export_and_no_overwrite(self):
         event=Event.parse(dict(VALID,title="课"*60+";A"))

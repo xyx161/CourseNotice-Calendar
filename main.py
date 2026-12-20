@@ -18,7 +18,7 @@ def review_candidate(event, prompt):
     labels = {"title": "课程名", "start": "开始时间", "end": "结束时间", "location": "地点"}
     while True:
         print(format_event(event))
-        choice = prompt("y 保存，e 修改，n 取消：").strip().lower()
+        choice = prompt("看一下这条日程。输入 y 保存、e 修改，或 n 取消：").strip().lower()
         if choice == "y":
             return event
         if choice in ("n", ""):
@@ -45,7 +45,7 @@ def main(argv=None, complete=request_model, confirm=input):
     for key in ("title", "start", "end", "location"):
         form.add_argument("--"+key, required=True)
     commands.add_parser("list", help="查看日程")
-    convert = commands.add_parser("suggest", help="发送通知给已配置的模型并确认候选")
+    convert = commands.add_parser("suggest", help="从通知中提取日程，核对后保存")
     convert.add_argument("--file", type=Path, required=True)
     calendar_file = commands.add_parser("export", help="导出 .ics")
     calendar_file.add_argument("output", type=Path)

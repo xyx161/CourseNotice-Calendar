@@ -128,6 +128,8 @@ class CalendarWindow:
         self.save_button.pack(side="left")
         self.clear_button = ttk.Button(actions, text="清空表单", command=self.clear)
         self.clear_button.pack(side="left", padx=8)
+        self.download_button = ttk.Button(actions, text="下载这条日程", command=self.download_candidate)
+        self.download_button.pack(side="left")
 
         list_header = ttk.Frame(page)
         list_header.pack(fill="x", pady=(0, 8))
@@ -236,7 +238,7 @@ class CalendarWindow:
 
     def set_extracting(self, active):
         state = "disabled" if active else "!disabled"
-        for control in (self.extract_button, self.save_button, self.clear_button, *self.fields.values()):
+        for control in (self.extract_button, self.save_button, self.clear_button, self.download_button, *self.fields.values()):
             control.state([state])
 
     def finish_extraction(self, job):
@@ -252,11 +254,11 @@ class CalendarWindow:
         for name, entry in self.fields.items():
             entry.delete(0, tk.END)
             entry.insert(0, getattr(candidate, name))
-        self.status.set("请核对候选日程，再点击保存。")
+        self.status.set("请核对候选日程，可下载这条日程或保存到列表。")
 
     def save(self):
         try:
-            event = Event.parse({name: entry.get() for name, entry in self.fields.items()})
+            event = self.current_event()
             added = self.calendar.add(event)
             self.refresh()
         except (ValueError, OSError, sqlite3.Error) as error:
@@ -266,15 +268,34 @@ class CalendarWindow:
             self.clear()
         self.status.set("日程已保存。" if added else "这条日程已经存在。")
 
+    def current_event(self):
+        return Event.parse({name: entry.get() for name, entry in self.fields.items()})
+
+    def download_candidate(self):
+        try:
+            event = self.current_event()
+        except ValueError:
+            self.status.set("请先提取或填写完整日程，并检查日期和时间。")
+            return
+        self.write_calendar([event], "course.ics")
+
     def export(self):
+        try:
+            events = self.calendar.list()
+        except sqlite3.Error as error:
+            messagebox.showerror("读取日程失败", str(error), parent=self.root)
+            return
+        self.write_calendar(events, "courses.ics")
+
+    def write_calendar(self, events, filename):
         target = filedialog.asksaveasfilename(
-            parent=self.root, title="导出日历", defaultextension=".ics",
-            initialfile="courses.ics", filetypes=[("iCalendar", "*.ics")],
+            parent=self.root, title="保存日历文件", defaultextension=".ics",
+            initialfile=filename, filetypes=[("iCalendar", "*.ics")], confirmoverwrite=False,
         )
         if not target:
             return
         try:
-            content = export(self.calendar.list()).encode("utf-8")
+            content = export(events).encode("utf-8")
             with Path(target).open("xb") as file:
                 file.write(content)
         except FileExistsError:

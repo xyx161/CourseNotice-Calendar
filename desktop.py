@@ -4,11 +4,12 @@ import sqlite3
 import sys
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from calendar_model import Event
-from extractor import request_model, suggest
+from extractor import request_configured_model, suggest, validate_model_config
 from ics import export
 from storage import Calendar
 
@@ -21,21 +22,32 @@ FIELDS = (
 )
 
 
+LOCAL_MODEL = {"url": "http://127.0.0.1:11434/v1/chat/completions", "model": "qwen3.5:2b"}
+
+
 class CalendarWindow:
-    def __init__(self, root, calendar, complete=request_model):
+    def __init__(self, root, calendar, complete=None):
         self.root = root
         self.calendar = calendar
         self.complete = complete
+        self.model_config = LOCAL_MODEL.copy()
+        self.cloud_config = {"url": "", "model": "", "key": ""}
+        self.use_cloud = False
         self.executor = ThreadPoolExecutor(max_workers=1)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.title("课程群通知转日程")
-        root.geometry("880x660")
-        root.minsize(690, 560)
+        root.geometry("880x710")
+        root.minsize(690, 610)
         root.option_add("*Font", ("Microsoft YaHei UI", 10))
 
         page = ttk.Frame(root, padding=20)
         page.pack(fill="both", expand=True)
         ttk.Label(page, text="课程群通知转日程", font=("Microsoft YaHei UI", 19, "bold")).pack(anchor="w")
+        model_row = ttk.Frame(page)
+        model_row.pack(fill="x", pady=(8, 2))
+        self.model_label = tk.StringVar(value="模型：本机 Ollama · qwen3.5:2b")
+        ttk.Label(model_row, textvariable=self.model_label).pack(side="left")
+        ttk.Button(model_row, text="模型设置", command=self.configure_model).pack(side="right")
         ttk.Label(page, text="粘贴通知后提取，或在下面手动填写。").pack(anchor="w", pady=(6, 4))
         self.notice = tk.Text(page, height=5, wrap="word", undo=True, padx=8, pady=6)
         self.notice.pack(fill="x")
@@ -81,6 +93,61 @@ class CalendarWindow:
         self.refresh()
         self.notice.focus_set()
 
+    def configure_model(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("模型设置")
+        dialog.transient(self.root)
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        mode = tk.BooleanVar(dialog, value=self.use_cloud)
+        fields = {}
+        for index, (name, label) in enumerate(
+            (("url", "完整 HTTPS 接口地址"), ("model", "模型名称"), ("key", "API 密钥")), 2
+        ):
+            ttk.Label(frame, text=label).grid(row=index, column=0, sticky="w", padx=(0, 10), pady=4)
+            value = tk.StringVar(dialog, value=self.cloud_config[name])
+            entry = ttk.Entry(frame, textvariable=value, width=48, show="•" if name == "key" else "")
+            entry.grid(row=index, column=1, sticky="ew")
+            fields[name] = (value, entry)
+
+        def update_fields():
+            for _, entry in fields.values():
+                entry.state(["!disabled" if mode.get() else "disabled"])
+
+        def apply():
+            cloud = mode.get()
+            if cloud:
+                settings = {name: value.get().strip() for name, (value, _) in fields.items()}
+                try:
+                    if validate_model_config(**settings):
+                        raise ValueError("云端接口须使用 HTTPS。")
+                except ValueError as error:
+                    messagebox.showerror("请检查模型设置", str(error), parent=dialog)
+                    return
+                self.cloud_config = settings
+                self.model_config = settings
+                self.model_label.set(f"模型：云端 API · {settings['model']}")
+            else:
+                self.model_config = LOCAL_MODEL.copy()
+                self.model_label.set("模型：本机 Ollama · qwen3.5:2b")
+            self.use_cloud = cloud
+            dialog.destroy()
+
+        ttk.Radiobutton(frame, text="本机 Ollama（Qwen3.5 2B）", variable=mode,
+                        value=False, command=update_fields).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Radiobutton(frame, text="云端 API（兼容 Chat Completions）", variable=mode,
+                        value=True, command=update_fields).grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ttk.Label(frame, text="云端模式会把通知发给所填服务。设置仅本次运行有效。").grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=(8, 4)
+        )
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=6, column=0, columnspan=2, sticky="e")
+        ttk.Button(buttons, text="取消", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="应用", command=apply).pack(side="right", padx=6)
+        update_fields()
+        dialog.grab_set()
+        dialog.focus_set()
+
     def refresh(self):
         events = self.calendar.list()
         for item in self.events.get_children():
@@ -105,7 +172,8 @@ class CalendarWindow:
                 return
         self.set_extracting(True)
         self.status.set("正在用本机模型提取日程…")
-        job = self.executor.submit(suggest, notice, self.complete)
+        complete = self.complete or partial(request_configured_model, **self.model_config)
+        job = self.executor.submit(suggest, notice, complete)
         self.root.after(100, self.finish_extraction, job)
 
     def set_extracting(self, active):
@@ -164,8 +232,6 @@ class CalendarWindow:
 
 
 def main():
-    os.environ["CALENDAR_API_URL"] = "http://127.0.0.1:11434/v1/chat/completions"
-    os.environ["CALENDAR_MODEL"] = "qwen3.5:2b"
     root = tk.Tk()
     app_path = Path(sys.executable if getattr(sys, "frozen", False) else __file__)
     database = os.environ.get("CALENDAR_DB") or app_path.resolve().parent / ".calendar" / "events.db"

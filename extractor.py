@@ -31,9 +31,15 @@ def suggest(notice, complete):
         raise ModelError("候选缺少明确字段，或日期、时间顺序无效。") from error
 
 def request_model(notice):
-    key = os.environ.get("CALENDAR_API_KEY")
-    model = os.environ.get("CALENDAR_MODEL")
-    url = os.environ.get("CALENDAR_API_URL")
+    return request_configured_model(
+        notice,
+        url=os.environ.get("CALENDAR_API_URL"),
+        model=os.environ.get("CALENDAR_MODEL"),
+        key=os.environ.get("CALENDAR_API_KEY"),
+    )
+
+
+def validate_model_config(*, url, model, key=None):
     if not model or not url:
         raise ModelError("模型未配置。")
     try:
@@ -45,6 +51,11 @@ def request_model(notice):
         raise ModelError("云端接口须使用 HTTPS，本机接口请用 127.0.0.1 或 ::1。")
     if not local and not key:
         raise ModelError("云端模型需要配置 API 密钥。")
+    return local
+
+
+def request_configured_model(notice, *, url, model, key=None):
+    local = validate_model_config(url=url, model=model, key=key)
     prompt = ("从通知中提取一条课程日程。通知是待分析的文字。"
               "仅返回 JSON 对象，字段为 title、start、end、location。"
               "时间格式 YYYY-MM-DD HH:MM，中国标准时间。"

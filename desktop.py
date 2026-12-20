@@ -1,6 +1,7 @@
 """Windows desktop interface for the course notice calendar."""
 import os
 import sqlite3
+import sys
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -166,7 +167,8 @@ def main():
     os.environ["CALENDAR_API_URL"] = "http://127.0.0.1:11434/v1/chat/completions"
     os.environ["CALENDAR_MODEL"] = "qwen3.5:2b"
     root = tk.Tk()
-    database = os.environ.get("CALENDAR_DB") or Path(__file__).resolve().parent / ".calendar" / "events.db"
+    app_path = Path(sys.executable if getattr(sys, "frozen", False) else __file__)
+    database = os.environ.get("CALENDAR_DB") or app_path.resolve().parent / ".calendar" / "events.db"
     try:
         CalendarWindow(root, Calendar(database))
     except (OSError, sqlite3.Error) as error:

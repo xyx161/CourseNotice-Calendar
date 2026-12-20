@@ -30,3 +30,5 @@ Codex 同步更新了 README、配置样例、规格和进度记录，并重新�
 ## Windows 桌面版
 
 我确认先做 Windows 版。Codex 复用了已有的日程存储和模型提取功能，增加了桌面窗口和启动入口，并在 Windows 上用虚构通知验证了提取、确认保存和导出。
+
+经我同意，Codex 在隔离目录下载了 PyInstaller，打包了 Windows x64 EXE，并实际启动验证了数据库初始化。

@@ -56,7 +56,7 @@ python main.py suggest --file docs/examples/complete.txt
 
 - [完整通知](docs/examples/complete.txt)应提取出软件工程补课、2026-12-25 14:00–15:30、教学楼 A101。确认后可用 `python main.py list` 查看。
 - [时间待定通知](docs/examples/pending.txt)可用 `python main.py suggest --file docs/examples/pending.txt` 检查。程序会提示信息不完整，日程不会入库。
-- 两条虚构通知已通过本机 Qwen3.5 2B 实测。自动化测试可用 `python -m unittest discover -s tests -v` 运行，共 16 项。另用两张虚构截图验证了本机识图。完整通知可提取，时间待定时不会生成候选。云端接口暂未实测。
+- 两条虚构通知已通过本机 Qwen3.5 2B 实测。自动化测试可用 `python -m unittest discover -s tests -v` 运行，共 20 项。PNG 测试需要 Pillow 和 Windows 中文字体。缺少这些依赖时，仅跳过两项 PNG 测试。另用两张虚构截图验证了本机识图。完整通知可提取，时间待定时不会生成候选。云端接口暂未实测。
 
 ## 项目材料
 

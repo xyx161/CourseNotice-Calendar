@@ -5,13 +5,24 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from calendar_model import Event
 from extractor import MAX_RESPONSE_BYTES, ModelError, request_model, suggest, suggest_screenshot
+from desktop import CalendarWindow
 from ics import export
 from main import main
 from storage import Calendar
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+FONT_DIR = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+PNG_READY = Image is not None and any(
+    (FONT_DIR / name).is_file() for name in ("msyh.ttc", "simhei.ttf", "simsun.ttc")
+)
 
 VALID = {"title":"软件工程","start":"2026-12-25 14:00",
          "end":"2026-12-25 15:30","location":"教学楼 A101"}
@@ -182,3 +193,82 @@ class CalendarTests(unittest.TestCase):
         self.assertTrue(all(len(line)<=75 for line in content.split(b"\r\n")))
         self.assertEqual(self.cli("export",str(out))[0],1)
         self.assertEqual(out.read_bytes(),content)
+
+    def png_size(self, target):
+        with Image.open(target) as picture:
+            self.assertEqual(picture.format, "PNG")
+            size = picture.size
+            picture.verify()
+        return size
+
+    def export_from(self, window, command, target, extension):
+        with patch("desktop.filedialog.asksaveasfilename", return_value=str(target)) as choose_path:
+            with patch("desktop.messagebox.showerror") as error:
+                with patch.object(window, "choose_export",
+                                  side_effect=lambda rows, name: window.write_export(rows, name, extension)):
+                    command()
+        choose_path.assert_called_once()
+        error.assert_not_called()
+        self.assertTrue(target.is_file())
+
+    def make_window(self):
+        window = CalendarWindow.__new__(CalendarWindow)
+        window.root = None
+        window.calendar = Calendar(self.db)
+        window.status = Mock()
+        window.show_workspace = Mock()
+        window.current_event = Mock(return_value=Event.parse(VALID))
+        return window
+
+    @unittest.skipUnless(PNG_READY, "PNG export requires Pillow and Windows Chinese fonts")
+    def test_candidate_can_export_png_without_being_saved(self):
+        window = self.make_window()
+        target = self.base / "candidate.png"
+        self.export_from(window, window.download_candidate, target, "png")
+        width, height = self.png_size(target)
+        self.assertGreater(width, 0)
+        self.assertGreater(height, 0)
+        self.assertEqual(window.calendar.list(), [])
+
+    @unittest.skipUnless(PNG_READY, "PNG export requires Pillow and Windows Chinese fonts")
+    def test_saved_list_png_contains_space_for_both_rows(self):
+        window = self.make_window()
+        window.calendar.add(Event.parse(VALID))
+        first = self.base / "one.png"
+        self.export_from(window, window.export, first, "png")
+
+        window.calendar.add(Event.parse(dict(VALID, title="项目实践")))
+        both = self.base / "both.png"
+        self.export_from(window, window.export, both, "png")
+        w1, h1 = self.png_size(first)
+        w2, h2 = self.png_size(both)
+        self.assertEqual(w1, w2)
+        self.assertGreater(h2, h1)
+        self.assertEqual(len(window.calendar.list()), 2)
+
+    def test_candidate_can_export_ics_without_being_saved(self):
+        window = self.make_window()
+        target = self.base / "candidate.ics"
+        self.export_from(window, window.download_candidate, target, "ics")
+        body = target.read_text(encoding="utf-8")
+        self.assertEqual(body.count("BEGIN:VEVENT"), 1)
+        self.assertIn("SUMMARY:软件工程", body)
+        self.assertEqual(window.calendar.list(), [])
+
+    def test_cloud_screenshot_requires_confirmation_before_extraction(self):
+        window = self.make_window()
+        window.use_cloud = True
+        window.start_extraction = Mock()
+        window.request_settings = Mock(return_value={})
+        screenshot = self.base / "notice.png"
+
+        with patch("desktop.filedialog.askopenfilename", return_value=str(screenshot)):
+            with patch("desktop.messagebox.askyesno", side_effect=[False, True]) as confirm:
+                window.extract_screenshot()
+                window.start_extraction.assert_not_called()
+                window.request_settings.assert_not_called()
+                window.extract_screenshot()
+
+        self.assertEqual(confirm.call_count, 2)
+        window.start_extraction.assert_called_once()
+        self.assertEqual(window.start_extraction.call_args.args[1], screenshot)
